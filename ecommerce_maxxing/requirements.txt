@@ -1,0 +1,19 @@
+# Core dependencies
+browser-use>=0.1.0
+langchain-openai>=0.2.0
+pydantic>=2.0.0
+
+# Image processing
+Pillow>=10.0.0
+rembg>=2.0.0
+numpy>=1.24.0
+
+# OCR
+pytesseract>=0.3.10
+easyocr>=1.7.0
+
+# Browser automation (already included with browser-use)
+playwright>=1.49.0
+
+# Utilities
+python-dotenv>=1.0.0
