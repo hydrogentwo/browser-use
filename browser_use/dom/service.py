@@ -32,6 +32,7 @@ class DomService:
 		self.xpath_cache = {}
 
 		self.js_code = resources.read_text('browser_use.dom', 'buildDomTree.js')
+		self._gaze_tracking_js = None  # Lazy load gaze tracking
 
 	# region - Clickable elements
 	@time_execution_async('--get_clickable_elements')
@@ -167,3 +168,22 @@ class DomService:
 		children_ids = node_data.get('children', [])
 
 		return element_node, children_ids
+
+	# region - Gaze Tracking
+	async def inject_gaze_tracking(self) -> bool:
+		"""
+		Inject gaze tracking module for hands-free control with Meta Quest 3/Pro.
+		Returns True if successful, False otherwise.
+		"""
+		try:
+			# Lazy load gaze tracking script
+			if self._gaze_tracking_js is None:
+				self._gaze_tracking_js = resources.read_text('browser_use.dom', 'gazeTracking.js')
+
+			# Inject the script into the page
+			await self.page.evaluate(self._gaze_tracking_js)
+			logger.info('Gaze tracking module injected successfully')
+			return True
+		except Exception as e:
+			logger.error(f'Failed to inject gaze tracking module: {e}')
+			return False
