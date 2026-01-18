@@ -23,6 +23,9 @@ The gaze tracking feature enables hands-free browser navigation when using Meta 
 - **Gaze History** - Visual trail showing where you've been looking
 - **Multi-Modal Control** - Combines head tracking, keyboard, and optional hand gestures
 - **Accessibility Options** - Fully configurable pointer size, colors, dwell times
+- **🆕 Hunt-and-Peck Labeling** - Press/hold F key to label elements with letters for keyboard selection
+- **🆕 Selection Box** - Hold F key to show box that follows gaze, release to label elements inside
+- **🆕 Vimium-style Navigation** - Press Space to enable keyboard scrolling (j/k/d/u/gg/G)
 
 ## Hardware Requirements
 
@@ -120,12 +123,37 @@ result = await enable_gaze_tracking(config, browser_context)
 
 ## Keyboard Shortcuts
 
+### Basic Controls
 | Shortcut | Action |
 |----------|--------|
 | **Ctrl+G** | Toggle gaze tracking on/off |
-| **Space** or **Enter** | Click at current gaze position |
-| **Escape** | Stop gaze tracking |
+| **Enter** | Click at current gaze position (normal mode) |
+| **Escape** | Stop gaze tracking / Exit modes |
 | **Ctrl+H** | Toggle gaze history visualization |
+
+### Hunt-and-Peck Mode (F Key)
+| Shortcut | Action |
+|----------|--------|
+| **F** (quick press) | Label all clickable elements on screen |
+| **F** (hold & move gaze) | Show selection box that follows gaze |
+| **F** (release after hold) | Label only elements inside selection box |
+| **a-z** | Click element with corresponding label |
+
+### Navigation Modes
+| Shortcut | Action |
+|----------|--------|
+| **Space** | Toggle between label mode and vimium mode |
+
+### Vimium Mode (after pressing Space)
+| Shortcut | Action |
+|----------|--------|
+| **j** | Scroll down (small) |
+| **k** | Scroll up (small) |
+| **d** | Scroll down half page |
+| **u** | Scroll up half page |
+| **gg** | Scroll to top |
+| **G** | Scroll to bottom |
+| **Space** | Exit vimium mode |
 
 ## Configuration Options
 
@@ -175,6 +203,104 @@ GazeTrackingConfigAction(
     show_gaze_history=True,    # Show visual trail
     history_duration=2000,     # Duration in ms (default: 2000)
 )
+```
+
+### Hunt-and-Peck / Selection Box
+
+```python
+GazeTrackingConfigAction(
+    selection_box_size=200,         # Size of selection box in pixels (default: 200)
+    selection_box_color="#ff6600",  # Color of selection box and labels (default: orange)
+    label_style="letters",          # Label style: "letters" or "numbers" (default: "letters")
+)
+```
+
+## Hunt-and-Peck Mode
+
+The hunt-and-peck feature provides keyboard-driven element selection inspired by browser extensions like Vimium and Tridactyl, but integrated with gaze tracking for efficient VR navigation.
+
+### How It Works
+
+#### Method 1: Quick Press (Label All)
+1. **Press F briefly** (< 100ms)
+2. All clickable elements on screen are labeled with letters (a-z, aa-az, etc.)
+3. **Press the letter(s)** to click that element
+4. Labels disappear after clicking
+
+**Use case:** When you know roughly where elements are but want keyboard precision
+
+#### Method 2: Hold and Select (Gaze Box)
+1. **Press and hold F** (> 100ms)
+2. A selection box appears and follows your gaze
+3. **Move your head/eyes** to position the box over the desired area
+4. **Release F**
+5. Only elements inside the box are labeled
+6. **Press the letter(s)** to click that element
+
+**Use case:** When there are many elements and you want to narrow down the selection
+
+### Selection Box Features
+
+- **Size:** 200x200px (configurable via `selectionBoxSize`)
+- **Color:** Orange (#ff6600, configurable via `selectionBoxColor`)
+- **Behavior:** Follows gaze with smooth animation
+- **Detection:** Uses browser-use's existing element indexing (`data-index` attributes)
+
+### Label System
+
+Labels are generated alphabetically:
+- **1-26 elements:** a, b, c, ..., z
+- **27-52 elements:** aa, ab, ac, ..., az
+- **53+ elements:** ba, bb, bc, ..., etc.
+
+**Label appearance:**
+- Background color matches selection box color
+- White text, monospace font
+- Positioned at top-left of element
+- Always on top (z-index: 999999)
+
+### Vimium Mode
+
+After labeling elements, press **Space** to switch to vimium-style keyboard navigation:
+
+| Key | Action | Vim Equivalent |
+|-----|--------|----------------|
+| **j** | Scroll down 60px | j |
+| **k** | Scroll up 60px | k |
+| **d** | Scroll down half page | Ctrl+d |
+| **u** | Scroll up half page | Ctrl+u |
+| **gg** | Scroll to top | gg |
+| **G** | Scroll to bottom | G |
+
+**Press Space again** or **Escape** to return to normal mode.
+
+### Workflow Examples
+
+#### Example 1: Quick Navigation
+```
+1. Enable gaze tracking: Ctrl+G
+2. Look at general area with links
+3. Tap F quickly
+4. Press letter to click desired link
+```
+
+#### Example 2: Precision Selection in Dense UI
+```
+1. Enable gaze tracking: Ctrl+G
+2. Press and hold F
+3. Move gaze to area with many buttons
+4. Release F
+5. Only nearby buttons are labeled (a, b, c, d)
+6. Press letter to click button
+```
+
+#### Example 3: Reading with Keyboard Scrolling
+```
+1. Enable gaze tracking: Ctrl+G
+2. Press F to label links
+3. Press Space to enter vimium mode
+4. Use j/k to scroll while reading
+5. Find interesting link? Press Escape, tap F, click link
 ```
 
 ## Python API
@@ -297,6 +423,9 @@ When not in VR mode, the system falls back to mouse position for testing and dev
 | Gaze scrolling | ❌ | ✅ |
 | Smart element prediction | ❌ | ✅ |
 | Gaze history | ❌ | ✅ |
+| **Hunt-and-peck labeling** | ❌ | ✅ **NEW** |
+| **Gaze-based selection box** | ❌ | ✅ **NEW** |
+| **Vimium-style navigation** | ❌ | ✅ **NEW** |
 | AI agent integration | ❌ | ✅ |
 | Browser automation | ❌ | ✅ Full Playwright |
 | Custom actions | Limited | ✅ Extensible |

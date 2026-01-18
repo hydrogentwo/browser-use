@@ -29,6 +29,9 @@ class GazeTrackingConfigAction(BaseModel):
     element_prediction_radius: Optional[int] = Field(default=150, description="Radius for nearby element highlighting")
     show_gaze_history: Optional[bool] = Field(default=False, description="Show gaze path visualization")
     history_duration: Optional[int] = Field(default=2000, description="Duration to show gaze history (ms)")
+    selection_box_size: Optional[int] = Field(default=200, description="Size of selection box in pixels")
+    selection_box_color: Optional[str] = Field(default="#ff6600", description="Color of selection box and labels (hex)")
+    label_style: Optional[str] = Field(default="letters", description="Label style: 'letters' or 'numbers'")
 
 
 class NoParamsAction(BaseModel):

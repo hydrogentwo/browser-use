@@ -24,6 +24,10 @@
                 elementPredictionRadius: config.elementPredictionRadius || 150,
                 showGazeHistory: config.showGazeHistory || false,
                 historyDuration: config.historyDuration || 2000,
+                // Hunt and peck mode
+                selectionBoxSize: config.selectionBoxSize || 200, // size of selection box
+                selectionBoxColor: config.selectionBoxColor || '#ff6600',
+                labelStyle: config.labelStyle || 'letters', // 'letters' or 'numbers'
                 ...config
             };
 
@@ -39,13 +43,26 @@
             this.dwellStartTime = null;
             this.gazeHistory = [];
 
+            // Hunt and peck mode state
+            this.fKeyPressed = false;
+            this.fKeyPressTime = null;
+            this.fKeyHoldThreshold = 100; // ms to distinguish press vs hold
+            this.selectionBoxActive = false;
+            this.labeledElements = [];
+            this.labeledElementsMap = {};
+            this.labelsVisible = false;
+            this.vimiumMode = false;
+
             // UI Elements
             this.pointer = null;
             this.dwellIndicator = null;
             this.gazeHistoryCanvas = null;
+            this.selectionBox = null;
+            this.labelContainer = null;
 
             // Event listeners
             this.keyboardHandler = this.handleKeyboard.bind(this);
+            this.keyUpHandler = this.handleKeyUp.bind(this);
             this.rafId = null;
 
             this.init();
@@ -65,6 +82,7 @@
 
             // Keyboard shortcuts
             document.addEventListener('keydown', this.keyboardHandler);
+            document.addEventListener('keyup', this.keyUpHandler);
 
             // Expose API to window
             window.gazeTracker = this;
@@ -137,6 +155,47 @@
                 this.gazeHistoryCanvas.width = window.innerWidth;
                 this.gazeHistoryCanvas.height = window.innerHeight;
             }
+
+            // Selection box UI
+            this.createSelectionBox();
+
+            // Label container UI
+            this.createLabelContainer();
+        }
+
+        createSelectionBox() {
+            this.selectionBox = document.createElement('div');
+            this.selectionBox.id = 'gaze-selection-box';
+            this.selectionBox.style.cssText = `
+                position: fixed;
+                width: ${this.config.selectionBoxSize}px;
+                height: ${this.config.selectionBoxSize}px;
+                border: 3px solid ${this.config.selectionBoxColor};
+                border-radius: 8px;
+                pointer-events: none;
+                z-index: 999997;
+                display: none;
+                opacity: 0.8;
+                box-shadow: 0 0 20px ${this.config.selectionBoxColor};
+                transition: transform 0.05s ease-out;
+            `;
+            document.body.appendChild(this.selectionBox);
+        }
+
+        createLabelContainer() {
+            this.labelContainer = document.createElement('div');
+            this.labelContainer.id = 'gaze-label-container';
+            this.labelContainer.style.cssText = `
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                pointer-events: none;
+                z-index: 999996;
+                display: none;
+            `;
+            document.body.appendChild(this.labelContainer);
         }
 
         async startXRSession() {
@@ -253,6 +312,11 @@
             // Update pointer position
             this.pointer.style.left = `${this.smoothedGazeX - this.config.pointerSize / 2}px`;
             this.pointer.style.top = `${this.smoothedGazeY - this.config.pointerSize / 2}px`;
+
+            // Update selection box position if active
+            if (this.selectionBoxActive) {
+                this.updateSelectionBoxPosition();
+            }
 
             // Get element at gaze position
             const element = document.elementFromPoint(this.smoothedGazeX, this.smoothedGazeY);
@@ -443,27 +507,140 @@
         handleKeyboard(event) {
             if (!this.isActive) return;
 
+            // Handle labeled element selection (when labels are visible)
+            if (this.labelsVisible && !event.ctrlKey) {
+                const key = event.key.toLowerCase();
+                if (this.labeledElementsMap[key]) {
+                    event.preventDefault();
+                    this.clickLabeledElement(key);
+                    return;
+                }
+            }
+
+            // Handle vimium-style navigation (when in vimium mode)
+            if (this.vimiumMode && !event.ctrlKey) {
+                switch(event.key.toLowerCase()) {
+                    case 'j':
+                        event.preventDefault();
+                        window.scrollBy(0, 60);
+                        return;
+                    case 'k':
+                        event.preventDefault();
+                        window.scrollBy(0, -60);
+                        return;
+                    case 'd':
+                        event.preventDefault();
+                        window.scrollBy(0, window.innerHeight / 2);
+                        return;
+                    case 'u':
+                        event.preventDefault();
+                        window.scrollBy(0, -window.innerHeight / 2);
+                        return;
+                    case 'g':
+                        if (this.lastKeyWasG) {
+                            event.preventDefault();
+                            window.scrollTo(0, 0);
+                            this.lastKeyWasG = false;
+                            return;
+                        }
+                        this.lastKeyWasG = true;
+                        setTimeout(() => { this.lastKeyWasG = false; }, 500);
+                        return;
+                    case 'G':
+                        event.preventDefault();
+                        window.scrollTo(0, document.body.scrollHeight);
+                        return;
+                }
+            }
+
+            // Standard keyboard shortcuts
             switch(event.key) {
+                case 'f':
+                case 'F':
+                    if (!this.fKeyPressed) {
+                        event.preventDefault();
+                        this.fKeyPressed = true;
+                        this.fKeyPressTime = Date.now();
+
+                        // Check if it's a quick press or hold
+                        setTimeout(() => {
+                            if (this.fKeyPressed && Date.now() - this.fKeyPressTime >= this.fKeyHoldThreshold) {
+                                // Hold detected - show selection box
+                                this.showSelectionBox();
+                            }
+                        }, this.fKeyHoldThreshold);
+                    }
+                    break;
+
                 case 'Enter':
+                    if (!this.labelsVisible) {
+                        event.preventDefault();
+                        this.gazeClick();
+                    }
+                    break;
+
                 case ' ': // Space bar
                     event.preventDefault();
-                    this.gazeClick();
+                    if (this.labelsVisible) {
+                        // Toggle to vimium mode
+                        this.hideLabels();
+                        this.vimiumMode = true;
+                        console.log('GazeTracker: Vimium mode enabled (j/k/d/u/gg/G)');
+                    } else if (this.vimiumMode) {
+                        // Toggle back to normal mode
+                        this.vimiumMode = false;
+                        console.log('GazeTracker: Normal mode enabled');
+                    } else {
+                        // Normal click
+                        this.gazeClick();
+                    }
                     break;
+
                 case 'Escape':
-                    this.stopGazeTracking();
+                    if (this.labelsVisible) {
+                        this.hideLabels();
+                    } else if (this.vimiumMode) {
+                        this.vimiumMode = false;
+                        console.log('GazeTracker: Normal mode enabled');
+                    } else {
+                        this.stopGazeTracking();
+                    }
                     break;
+
                 case 'g': // Toggle gaze tracking
                     if (event.ctrlKey) {
                         event.preventDefault();
                         this.toggleGazeTracking();
                     }
                     break;
+
                 case 'h': // Toggle gaze history
                     if (event.ctrlKey) {
                         event.preventDefault();
                         this.toggleGazeHistory();
                     }
                     break;
+            }
+        }
+
+        handleKeyUp(event) {
+            if (!this.isActive) return;
+
+            if (event.key === 'f' || event.key === 'F') {
+                event.preventDefault();
+                const pressDuration = Date.now() - this.fKeyPressTime;
+
+                if (pressDuration < this.fKeyHoldThreshold) {
+                    // Quick press - label clickable elements at current gaze
+                    this.labelClickableElements();
+                } else {
+                    // Was a hold - hide selection box and label elements inside it
+                    this.hideSelectionBox();
+                    this.labelElementsInBox();
+                }
+
+                this.fKeyPressed = false;
+                this.fKeyPressTime = null;
             }
         }
 
@@ -526,6 +703,164 @@
             if (element.id) return `#${element.id}`;
             if (element.className) return `${element.tagName}.${element.className.split(' ')[0]}`;
             return element.tagName;
+        }
+
+        // Selection Box Methods
+        showSelectionBox() {
+            this.selectionBoxActive = true;
+            this.selectionBox.style.display = 'block';
+            this.updateSelectionBoxPosition();
+            console.log('GazeTracker: Selection box active (move gaze to select area)');
+        }
+
+        hideSelectionBox() {
+            this.selectionBoxActive = false;
+            this.selectionBox.style.display = 'none';
+        }
+
+        updateSelectionBoxPosition() {
+            if (!this.selectionBoxActive) return;
+
+            const boxSize = this.config.selectionBoxSize;
+            const left = this.smoothedGazeX - boxSize / 2;
+            const top = this.smoothedGazeY - boxSize / 2;
+
+            this.selectionBox.style.left = `${left}px`;
+            this.selectionBox.style.top = `${top}px`;
+        }
+
+        // Labeling Methods
+        labelClickableElements() {
+            // Label all clickable elements visible on screen (using browser-use indexed elements)
+            const elements = document.querySelectorAll('[data-index]');
+            this.labelElements(Array.from(elements));
+            console.log(`GazeTracker: Labeled ${this.labeledElements.length} clickable elements`);
+        }
+
+        labelElementsInBox() {
+            if (!this.selectionBox) return;
+
+            const boxRect = {
+                left: parseFloat(this.selectionBox.style.left),
+                top: parseFloat(this.selectionBox.style.top),
+                width: this.config.selectionBoxSize,
+                height: this.config.selectionBoxSize
+            };
+
+            // Find all clickable elements (using browser-use indexed elements)
+            const allElements = document.querySelectorAll('[data-index]');
+            const elementsInBox = Array.from(allElements).filter(el => {
+                const rect = el.getBoundingClientRect();
+                const centerX = rect.left + rect.width / 2;
+                const centerY = rect.top + rect.height / 2;
+
+                return centerX >= boxRect.left &&
+                       centerX <= boxRect.left + boxRect.width &&
+                       centerY >= boxRect.top &&
+                       centerY <= boxRect.top + boxRect.height;
+            });
+
+            this.labelElements(elementsInBox);
+            console.log(`GazeTracker: Labeled ${this.labeledElements.length} elements in selection box`);
+        }
+
+        labelElements(elements) {
+            // Clear existing labels
+            this.hideLabels();
+
+            // Generate labels (a-z, then aa-az, ba-bz, etc.)
+            const labels = this.generateLabels(elements.length);
+
+            this.labeledElements = [];
+            this.labeledElementsMap = {};
+
+            elements.forEach((element, index) => {
+                const label = labels[index];
+                if (!label) return;
+
+                const rect = element.getBoundingClientRect();
+
+                // Create label element
+                const labelEl = document.createElement('div');
+                labelEl.className = 'gaze-label';
+                labelEl.textContent = label.toUpperCase();
+                labelEl.style.cssText = `
+                    position: fixed;
+                    left: ${rect.left}px;
+                    top: ${rect.top}px;
+                    background: ${this.config.selectionBoxColor};
+                    color: white;
+                    padding: 2px 6px;
+                    border-radius: 3px;
+                    font-family: monospace;
+                    font-size: 14px;
+                    font-weight: bold;
+                    z-index: 999999;
+                    pointer-events: none;
+                    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+                `;
+
+                this.labelContainer.appendChild(labelEl);
+
+                // Store mapping
+                this.labeledElements.push({
+                    label: label,
+                    element: element,
+                    labelElement: labelEl
+                });
+                this.labeledElementsMap[label] = element;
+            });
+
+            this.labelContainer.style.display = 'block';
+            this.labelsVisible = true;
+        }
+
+        generateLabels(count) {
+            // Generate label sequence: a-z, aa-az, ba-bz, etc.
+            const labels = [];
+            const chars = 'abcdefghijklmnopqrstuvwxyz';
+
+            for (let i = 0; i < count; i++) {
+                if (i < 26) {
+                    labels.push(chars[i]);
+                } else {
+                    const first = Math.floor(i / 26) - 1;
+                    const second = i % 26;
+                    labels.push(chars[first] + chars[second]);
+                }
+            }
+
+            return labels;
+        }
+
+        hideLabels() {
+            this.labelContainer.innerHTML = '';
+            this.labelContainer.style.display = 'none';
+            this.labeledElements = [];
+            this.labeledElementsMap = {};
+            this.labelsVisible = false;
+        }
+
+        clickLabeledElement(label) {
+            const element = this.labeledElementsMap[label];
+            if (!element) return;
+
+            console.log(`GazeTracker: Clicking labeled element "${label}"`);
+
+            // Visual feedback
+            this.pointer.style.transform = 'scale(0.8)';
+            setTimeout(() => {
+                this.pointer.style.transform = 'scale(1)';
+            }, 100);
+
+            // Click the element
+            element.click();
+
+            // Hide labels after clicking
+            this.hideLabels();
+
+            // Report click
+            this.reportGazeClick(element);
         }
 
         async toggleGazeTracking() {
@@ -596,8 +931,11 @@
         destroy() {
             this.stopGazeTracking();
             document.removeEventListener('keydown', this.keyboardHandler);
+            document.removeEventListener('keyup', this.keyUpHandler);
             this.pointer?.remove();
             this.gazeHistoryCanvas?.remove();
+            this.selectionBox?.remove();
+            this.labelContainer?.remove();
             delete window.gazeTracker;
         }
     }
