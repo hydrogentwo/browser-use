@@ -1,0 +1,66 @@
+[package]
+name = "browser-use-quest"
+version = "0.1.0"
+edition = "2021"
+authors = ["Browser-Use Contributors"]
+description = "Native Meta Quest gaze tracking for browser-use"
+license = "MIT"
+
+[dependencies]
+# OpenXR for Quest integration
+openxr = { version = "0.18", features = ["static", "loaded"] }
+
+# Graphics and rendering
+wgpu = "0.19"
+winit = "0.29"
+
+# GUI framework
+egui = "0.27"
+egui-wgpu = "0.27"
+egui-winit = "0.27"
+
+# Math and geometry
+glam = "0.27"
+nalgebra = "0.32"
+
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = "0.21"  # Websocket client
+futures-util = "0.3"  # Futures utilities
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Logging
+env_logger = "0.11"
+log = "0.4"
+
+# Error handling
+anyhow = "1.0"
+thiserror = "1.0"
+
+# Time utilities
+instant = { version = "0.1", features = ["wasm-bindgen"] }
+pollster = "0.3"  # Block on async
+
+# Android NDK integration
+ndk = "0.8"
+ndk-glue = "0.7"
+ndk-sys = "0.5"
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.13"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[[bin]]
+name = "browser-use-quest"
+path = "src/main.rs"
